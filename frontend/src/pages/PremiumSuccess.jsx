@@ -1,9 +1,9 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import Header from "@/components/Header";
 import api from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { CheckCircle2, Loader2, XCircle, Sparkles } from "lucide-react";
+import { Loader2, XCircle, Sparkles } from "lucide-react";
 
 export default function PremiumSuccess() {
   const [params] = useSearchParams();
@@ -11,20 +11,21 @@ export default function PremiumSuccess() {
   const [status, setStatus] = useState("checking");
   const attempts = useRef(0);
 
+  const poll = useCallback(async (sid) => {
+    try {
+      const { data } = await api.get(`/payments/status/${sid}`);
+      if (data.payment_status === "paid") { setStatus("paid"); refresh(); return; }
+      if (data.status === "expired") { setStatus("expired"); return; }
+      if (attempts.current++ < 7) setTimeout(() => poll(sid), 2000);
+      else setStatus("timeout");
+    } catch { setStatus("error"); }
+  }, [refresh]);
+
   useEffect(() => {
     const sid = params.get("session_id");
     if (!sid) { setStatus("error"); return; }
-    const poll = async () => {
-      try {
-        const { data } = await api.get(`/payments/status/${sid}`);
-        if (data.payment_status === "paid") { setStatus("paid"); refresh(); return; }
-        if (data.status === "expired") { setStatus("expired"); return; }
-        if (attempts.current++ < 7) setTimeout(poll, 2000);
-        else setStatus("timeout");
-      } catch { setStatus("error"); }
-    };
-    poll();
-  }, [params, refresh]);
+    poll(sid);
+  }, [params, poll]);
 
   return (
     <div className="min-h-screen bg-[#FDFBF7]">

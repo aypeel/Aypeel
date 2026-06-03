@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
 import api from "@/lib/api";
 
 const AuthContext = createContext(null);
@@ -11,7 +11,13 @@ export function AuthProvider({ children }) {
     try {
       const { data } = await api.get("/auth/me");
       setUser(data);
-    } catch {
+    } catch (error) {
+      if (process.env.NODE_ENV !== "production") {
+        // 401 on first load is expected for guests; only log non-401 issues
+        if (error?.response?.status !== 401) {
+          console.error("[auth] refresh failed:", error);
+        }
+      }
       setUser(null);
     } finally {
       setLoading(false);
@@ -27,22 +33,28 @@ export function AuthProvider({ children }) {
     refresh();
   }, [refresh]);
 
-  const loginWithToken = async (token, userData) => {
-    localStorage.setItem("auth_token", token);
+  const loginWithUser = useCallback((userData) => {
+    // Auth token is set by the server as an httpOnly cookie; we just store the user.
     setUser(userData);
-  };
+  }, []);
 
-  const logout = async () => {
-    try { await api.post("/auth/logout"); } catch {}
-    localStorage.removeItem("auth_token");
+  const logout = useCallback(async () => {
+    try {
+      await api.post("/auth/logout");
+    } catch (error) {
+      if (process.env.NODE_ENV !== "production") {
+        console.error("[auth] logout failed:", error);
+      }
+    }
     setUser(null);
-  };
+  }, []);
 
-  return (
-    <AuthContext.Provider value={{ user, setUser, loading, refresh, loginWithToken, logout }}>
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({ user, setUser, loading, refresh, loginWithUser, logout }),
+    [user, loading, refresh, loginWithUser, logout],
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export const useAuth = () => useContext(AuthContext);

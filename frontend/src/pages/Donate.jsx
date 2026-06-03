@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import Header from "@/components/Header";
@@ -6,9 +6,10 @@ import api from "@/lib/api";
 import { Heart, ExternalLink } from "lucide-react";
 
 const PRESETS = [3, 5, 10, 25, 50];
+const DEFAULT_AMOUNT = 5;
 
 export default function Donate() {
-  const [amount, setAmount] = useState(5);
+  const [amount, setAmount] = useState(DEFAULT_AMOUNT);
   const [custom, setCustom] = useState("");
   const [name, setName] = useState("");
   const [message, setMessage] = useState("");
@@ -17,9 +18,16 @@ export default function Donate() {
   const [search] = useSearchParams();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    api.get("/donate/config").then(({ data }) => setCfg(data)).catch(() => {});
+  const loadConfig = useCallback(async () => {
+    try {
+      const { data } = await api.get("/donate/config");
+      setCfg(data);
+    } catch (error) {
+      if (process.env.NODE_ENV !== "production") console.error("[donate] config:", error);
+    }
   }, []);
+
+  useEffect(() => { loadConfig(); }, [loadConfig]);
 
   const final = parseFloat(custom) > 0 ? parseFloat(custom) : amount;
 

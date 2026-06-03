@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import Header from "@/components/Header";
@@ -61,12 +61,12 @@ export default function Dashboard() {
   const [detected, setDetected] = useState(null);
   const [scanning, setScanning] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     const [s, sum] = await Promise.all([api.get("/subscriptions"), api.get("/subscriptions/summary")]);
     setSubs(s.data); setSummary(sum.data);
-  };
+  }, []);
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [load]);
 
   const addOne = async (body) => {
     try {
@@ -205,7 +205,7 @@ export default function Dashboard() {
               {detected.length === 0 && <div className="text-sm text-[#5C6B61]">No recurring charges found in this statement.</div>}
               <div className="space-y-2">
                 {detected.map((d, i) => (
-                  <div key={i} className="flex flex-wrap items-center justify-between gap-2 p-3 bg-[#F8F4EC] rounded-lg" data-testid={`detected-row-${i}`}>
+                  <div key={`${d.name || "detected"}-${i}`} className="flex flex-wrap items-center justify-between gap-2 p-3 bg-[#F8F4EC] rounded-lg" data-testid={`detected-row-${i}`}>
                     <div>
                       <div className="font-medium">{d.name}</div>
                       <div className="text-xs text-[#5C6B61]">{d.category} • {d.billing_cycle}</div>

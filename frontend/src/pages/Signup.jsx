@@ -10,7 +10,7 @@ export default function Signup() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const { loginWithToken } = useAuth();
+  const { loginWithUser } = useAuth();
   const navigate = useNavigate();
 
   const onSubmit = async (e) => {
@@ -19,7 +19,7 @@ export default function Signup() {
     setBusy(true);
     try {
       const { data } = await api.post("/auth/register", { email, password, name });
-      await loginWithToken(data.token, data.user);
+      loginWithUser(data.user);
       toast.success("Account created");
       navigate("/dashboard");
     } catch (err) {

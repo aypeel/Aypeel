@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useCallback } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import api from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -8,6 +8,20 @@ export default function AuthCallback() {
   const location = useLocation();
   const { refresh } = useAuth();
   const handled = useRef(false);
+
+  const exchange = useCallback(async (sessionId) => {
+    try {
+      await api.post("/auth/google/session", { session_id: sessionId });
+      await refresh();
+      window.history.replaceState(null, "", "/dashboard");
+      navigate("/dashboard");
+    } catch (error) {
+      if (process.env.NODE_ENV !== "production") {
+        console.error("[auth-callback] exchange failed:", error);
+      }
+      navigate("/login");
+    }
+  }, [navigate, refresh]);
 
   useEffect(() => {
     if (handled.current) return;
@@ -19,18 +33,8 @@ export default function AuthCallback() {
       navigate("/login");
       return;
     }
-    const sessionId = m[1];
-    (async () => {
-      try {
-        await api.post("/auth/google/session", { session_id: sessionId });
-        await refresh();
-        window.history.replaceState(null, "", "/dashboard");
-        navigate("/dashboard");
-      } catch (e) {
-        navigate("/login");
-      }
-    })();
-  }, [navigate, location.hash, refresh]);
+    exchange(m[1]);
+  }, [navigate, location.hash, exchange]);
 
   return <div className="min-h-screen grid place-items-center text-[#5C6B61]">Signing you in…</div>;
 }

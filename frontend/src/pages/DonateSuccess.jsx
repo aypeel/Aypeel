@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import Header from "@/components/Header";
 import api from "@/lib/api";
@@ -10,23 +10,24 @@ export default function DonateSuccess() {
   const [tx, setTx] = useState(null);
   const attempts = useRef(0);
 
+  const poll = useCallback(async (sid) => {
+    try {
+      const { data } = await api.get(`/payments/status/${sid}`);
+      setTx(data);
+      if (data.payment_status === "paid") { setStatus("paid"); return; }
+      if (data.status === "expired") { setStatus("expired"); return; }
+      if (attempts.current++ < 7) setTimeout(() => poll(sid), 2000);
+      else setStatus("timeout");
+    } catch {
+      setStatus("error");
+    }
+  }, []);
+
   useEffect(() => {
     const sid = params.get("session_id");
     if (!sid) { setStatus("error"); return; }
-    const poll = async () => {
-      try {
-        const { data } = await api.get(`/payments/status/${sid}`);
-        setTx(data);
-        if (data.payment_status === "paid") { setStatus("paid"); return; }
-        if (data.status === "expired") { setStatus("expired"); return; }
-        if (attempts.current++ < 7) setTimeout(poll, 2000);
-        else setStatus("timeout");
-      } catch {
-        setStatus("error");
-      }
-    };
-    poll();
-  }, [params]);
+    poll(sid);
+  }, [params, poll]);
 
   return (
     <div className="min-h-screen bg-[#FDFBF7]">

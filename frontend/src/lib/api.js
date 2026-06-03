@@ -5,13 +5,7 @@ export const API = `${BACKEND_URL}/api`;
 
 const client = axios.create({
   baseURL: API,
-  withCredentials: true,
-});
-
-client.interceptors.request.use((cfg) => {
-  const token = localStorage.getItem("auth_token");
-  if (token) cfg.headers.Authorization = `Bearer ${token}`;
-  return cfg;
+  withCredentials: true, // sends auth_token / session_token httpOnly cookies
 });
 
 export default client;

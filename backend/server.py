@@ -113,50 +113,74 @@ def verify_pw(pw: str, hashed: str) -> bool:
     except Exception:
         return False
 
+async def _extract_token(authorization: Optional[str], session_token: Optional[str], auth_token: Optional[str]) -> Optional[str]:
+    if authorization and authorization.lower().startswith("bearer "):
+        return authorization.split(" ", 1)[1].strip()
+    return auth_token or session_token
+
+
+async def _resolve_jwt_user(token: str) -> Optional[User]:
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALG])
+    except jwt.PyJWTError:
+        return None
+    uid = payload.get("sub")
+    if not uid:
+        return None
+    doc = await db.users.find_one({"user_id": uid}, {"_id": 0})
+    return User(**doc) if doc else None
+
+
+def _normalize_expiry(exp: Any) -> Optional[datetime]:
+    if not exp:
+        return None
+    if isinstance(exp, str):
+        exp = datetime.fromisoformat(exp)
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    return exp
+
+
+async def _resolve_session_user(token: str) -> Optional[User]:
+    sess = await db.user_sessions.find_one({"session_token": token}, {"_id": 0})
+    if not sess:
+        return None
+    exp = _normalize_expiry(sess.get("expires_at"))
+    if exp and exp < datetime.now(timezone.utc):
+        raise HTTPException(status_code=401, detail="Session expired")
+    doc = await db.users.find_one({"user_id": sess["user_id"]}, {"_id": 0})
+    return User(**doc) if doc else None
+
+
 async def get_current_user(
     authorization: Optional[str] = Header(None),
     session_token: Optional[str] = Cookie(None),
+    auth_token: Optional[str] = Cookie(None),
 ) -> User:
-    """Accepts either JWT (email auth) or Emergent session_token (Google auth)."""
-    token = None
-    if authorization and authorization.lower().startswith("bearer "):
-        token = authorization.split(" ", 1)[1].strip()
-    if not token and session_token:
-        token = session_token
-
+    """Accepts JWT (Bearer header or auth_token cookie) or Emergent session_token cookie."""
+    token = await _extract_token(authorization, session_token, auth_token)
     if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    # Try JWT first
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALG])
-        uid = payload.get("sub")
-        if uid:
-            doc = await db.users.find_one({"user_id": uid}, {"_id": 0})
-            if doc:
-                return User(**doc)
-    except jwt.PyJWTError:
-        pass
-
-    # Try Emergent session token
-    sess = await db.user_sessions.find_one({"session_token": token}, {"_id": 0})
-    if sess:
-        exp = sess.get("expires_at")
-        if isinstance(exp, str):
-            exp = datetime.fromisoformat(exp)
-        if exp and exp.tzinfo is None:
-            exp = exp.replace(tzinfo=timezone.utc)
-        if exp and exp < datetime.now(timezone.utc):
-            raise HTTPException(status_code=401, detail="Session expired")
-        doc = await db.users.find_one({"user_id": sess["user_id"]}, {"_id": 0})
-        if doc:
-            return User(**doc)
-
+    user = await _resolve_jwt_user(token) or await _resolve_session_user(token)
+    if user:
+        return user
     raise HTTPException(status_code=401, detail="Invalid token")
+
+JWT_COOKIE_MAX_AGE = JWT_EXP_DAYS * 24 * 60 * 60
+
+
+def _set_auth_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        key="auth_token", value=token,
+        httponly=True, secure=True, samesite="none", path="/",
+        max_age=JWT_COOKIE_MAX_AGE,
+    )
+
 
 # -------------------- Auth: Email/Password --------------------
 @api.post("/auth/register")
-async def register(req: RegisterReq):
+async def register(req: RegisterReq, response: Response):
     existing = await db.users.find_one({"email": req.email.lower()}, {"_id": 0})
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
@@ -174,17 +198,19 @@ async def register(req: RegisterReq):
     }
     await db.users.insert_one(user_doc)
     token = make_token(user_id)
+    _set_auth_cookie(response, token)
     user_doc.pop("password_hash", None)
     return {"token": token, "user": User(**user_doc).model_dump()}
 
 @api.post("/auth/login")
-async def login(req: LoginReq):
+async def login(req: LoginReq, response: Response):
     doc = await db.users.find_one({"email": req.email.lower()})
     if not doc or not doc.get("password_hash"):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     if not verify_pw(req.password, doc["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     token = make_token(doc["user_id"])
+    _set_auth_cookie(response, token)
     doc.pop("password_hash", None)
     doc.pop("_id", None)
     return {"token": token, "user": User(**doc).model_dump()}
@@ -252,6 +278,7 @@ async def logout(response: Response, session_token: Optional[str] = Cookie(None)
     if session_token:
         await db.user_sessions.delete_one({"session_token": session_token})
     response.delete_cookie("session_token", path="/")
+    response.delete_cookie("auth_token", path="/")
     return {"ok": True}
 
 # -------------------- Subscriptions --------------------
@@ -359,71 +386,77 @@ def guess_cancel_url(name: str) -> Optional[str]:
             return v
     return None
 
+MIME_MAP = {"pdf": "application/pdf", "csv": "text/csv", "txt": "text/plain"}
+MAX_STATEMENT_BYTES = 10 * 1024 * 1024
+SCAN_SYSTEM_PROMPT = (
+    "You are a financial assistant. Extract RECURRING SUBSCRIPTION payments from bank/credit statements. "
+    "Return ONLY a JSON array (no markdown fences). Each item: "
+    '{"name": "...", "amount": 12.99, "currency": "USD", "billing_cycle": "monthly|yearly|weekly", '
+    '"last_charge_date": "YYYY-MM-DD", "category": "Streaming|Software|Fitness|News|Music|Cloud|Other"}. '
+    "Only include charges that appear AT LEAST TWICE on similar intervals, or are obviously recurring "
+    "(Netflix, Spotify, Adobe, etc). Do NOT include one-off purchases like groceries, gas, restaurants. "
+    "If nothing recurring found, return []."
+)
+
+
+async def _save_upload_to_tempfile(file: UploadFile) -> tuple[str, str]:
+    """Validate + persist upload; return (path, mime). Raises HTTPException on validation errors."""
+    ext = (file.filename or "statement").split(".")[-1].lower()
+    mime = MIME_MAP.get(ext)
+    if not mime:
+        raise HTTPException(400, "Only PDF, CSV, or TXT supported")
+    data = await file.read()
+    if len(data) > MAX_STATEMENT_BYTES:
+        raise HTTPException(400, "File too large (max 10MB)")
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=f".{ext}")
+    tmp.write(data); tmp.close()
+    return tmp.name, mime
+
+
+async def _llm_extract_recurring(path: str, mime: str) -> str:
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=f"scan_{uuid.uuid4().hex[:8]}",
+        system_message=SCAN_SYSTEM_PROMPT,
+    ).with_model("gemini", "gemini-2.5-flash")
+    file_attach = FileContentWithMimeType(file_path=path, mime_type=mime)
+    result = await chat.send_message(UserMessage(
+        text="Extract all recurring subscription payments from this statement. Respond with JSON array only.",
+        file_contents=[file_attach],
+    ))
+    return result if isinstance(result, str) else str(result)
+
+
+def _parse_llm_json_array(text: str) -> list:
+    cleaned = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.MULTILINE).strip()
+    match = re.search(r"\[.*\]", cleaned, re.DOTALL)
+    if match:
+        cleaned = match.group(0)
+    try:
+        return json.loads(cleaned)
+    except Exception:
+        logger.exception("Failed to parse LLM JSON; raw: %s", text[:500])
+        return []
+
+
 @api.post("/scan/statement")
 async def scan_statement(file: UploadFile = File(...), user: User = Depends(get_current_user)):
     """Upload a PDF/CSV bank statement; use Gemini (supports files) to detect recurring payments."""
     if not EMERGENT_LLM_KEY:
         raise HTTPException(500, "LLM key not configured")
 
-    filename = file.filename or "statement"
-    ext = filename.split(".")[-1].lower()
-    mime_map = {"pdf": "application/pdf", "csv": "text/csv", "txt": "text/plain"}
-    mime = mime_map.get(ext)
-    if not mime:
-        raise HTTPException(400, "Only PDF, CSV, or TXT supported")
-
-    # Save temp file
-    data = await file.read()
-    if len(data) > 10 * 1024 * 1024:
-        raise HTTPException(400, "File too large (max 10MB)")
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=f".{ext}")
-    tmp.write(data); tmp.close()
-
+    path, mime = await _save_upload_to_tempfile(file)
     try:
-        chat = LlmChat(
-            api_key=EMERGENT_LLM_KEY,
-            session_id=f"scan_{uuid.uuid4().hex[:8]}",
-            system_message=(
-                "You are a financial assistant. Extract RECURRING SUBSCRIPTION payments from bank/credit statements. "
-                "Return ONLY a JSON array (no markdown fences). Each item: "
-                '{"name": "...", "amount": 12.99, "currency": "USD", "billing_cycle": "monthly|yearly|weekly", '
-                '"last_charge_date": "YYYY-MM-DD", "category": "Streaming|Software|Fitness|News|Music|Cloud|Other"}. '
-                "Only include charges that appear AT LEAST TWICE on similar intervals, or are obviously recurring "
-                "(Netflix, Spotify, Adobe, etc). Do NOT include one-off purchases like groceries, gas, restaurants. "
-                "If nothing recurring found, return []."
-            ),
-        ).with_model("gemini", "gemini-2.5-flash")
-
-        file_attach = FileContentWithMimeType(file_path=tmp.name, mime_type=mime)
-        result = await chat.send_message(UserMessage(
-            text="Extract all recurring subscription payments from this statement. Respond with JSON array only.",
-            file_contents=[file_attach],
-        ))
-
-        # Parse JSON from response
-        text = result if isinstance(result, str) else str(result)
-        # Strip code fences if present
-        cleaned = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.MULTILINE).strip()
-        # Find array
-        match = re.search(r"\[.*\]", cleaned, re.DOTALL)
-        if match:
-            cleaned = match.group(0)
-        try:
-            items = json.loads(cleaned)
-        except Exception:
-            logger.exception("Failed to parse LLM JSON; raw: %s", text[:500])
-            items = []
-
-        # Enrich with cancel URLs
+        raw = await _llm_extract_recurring(path, mime)
+        items = _parse_llm_json_array(raw)
         for it in items:
             if not it.get("cancel_url"):
                 it["cancel_url"] = guess_cancel_url(it.get("name", ""))
-
         return {"detected": items, "raw_count": len(items)}
     finally:
         try:
-            os.unlink(tmp.name)
-        except Exception:
+            os.unlink(path)
+        except OSError:
             pass
 
 @api.post("/subscriptions/bulk-add")

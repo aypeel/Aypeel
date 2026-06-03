@@ -38,12 +38,15 @@ function AppRouter() {
   );
 }
 
+const FONT_HREF =
+  "https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Figtree:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap";
+
 function App() {
-  // Inject fonts
+  // Inject fonts once on mount
   useEffect(() => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = "https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Figtree:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap";
+    link.href = FONT_HREF;
     document.head.appendChild(link);
     return () => document.head.removeChild(link);
   }, []);

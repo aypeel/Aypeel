@@ -9,7 +9,7 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const { loginWithToken } = useAuth();
+  const { loginWithUser } = useAuth();
   const navigate = useNavigate();
 
   const onSubmit = async (e) => {
@@ -17,7 +17,7 @@ export default function Login() {
     setBusy(true);
     try {
       const { data } = await api.post("/auth/login", { email, password });
-      await loginWithToken(data.token, data.user);
+      loginWithUser(data.user);
       toast.success("Welcome back");
       navigate("/dashboard");
     } catch (err) {
