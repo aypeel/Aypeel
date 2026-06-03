@@ -1,0 +1,78 @@
+{
+  "theme": "Light",
+  "archetype": "1 - Organic & Earthy",
+  "design_philosophy": "Calm, grounded, and empowering. Finance and subscription management is often stressful, so the UI must feel warm, tactile, and trustworthy. We avoid the 'tech-bro' dark mode or clinical coldness.",
+  "colors": {
+    "primary": "#D06D4D",
+    "primary_hover": "#B85D40",
+    "secondary": "#748C70",
+    "background_base": "#FDFBF7",
+    "surface_elevated": "#FFFFFF",
+    "text_main": "#1A201C",
+    "text_muted": "#5C6B61",
+    "border_color": "#E5E7EB",
+    "success": "#4A7C59",
+    "warning": "#E2B056",
+    "danger": "#D9534F"
+  },
+  "typography": {
+    "heading_font": "Manrope",
+    "body_font": "Figtree",
+    "mono_font": "JetBrains Mono",
+    "rules": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl tracking-tight leading-none",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl tracking-tight",
+      "body": "text-base leading-relaxed text-muted",
+      "labels": "text-xs uppercase tracking-[0.2em]"
+    }
+  },
+  "spacing_and_layout": {
+    "philosophy": "Generous Spacing. Avoid tight claustrophobic layouts.",
+    "container_padding": "p-6 md:p-12 lg:p-16",
+    "marketing_grid": "grid-cols-1 md:grid-cols-8 lg:grid-cols-12 gap-8 to gap-12. Asymmetrical bento grid.",
+    "dashboard_grid": "grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6. Dense 'Control Room' grid for analytics.",
+    "border_radius": "Rounded but not playful. rounded-xl for main cards, rounded-md for inputs."
+  },
+  "components": {
+    "marketing_strategy": "Pure HTML + Tailwind CSS. Overlapping elements, pure bento layout, pure semantic tags.",
+    "dashboard_strategy": "Shadcn UI (heavily customized). Go cardless or use subtle flat cards. No heavy shadows.",
+    "buttons": {
+      "primary": "bg-[#D06D4D] hover:bg-[#B85D40] text-white rounded-full px-6 py-3 transition-colors",
+      "secondary": "bg-[#EAE4DD] hover:bg-[#DCD5CB] text-[#1A201C] rounded-full px-6 py-3 transition-colors"
+    },
+    "surface_styles": {
+      "marketing_cards": "bg-white/70 backdrop-blur-xl border border-white/40 shadow-sm",
+      "dashboard_cards": "bg-white border border-gray-200 shadow-sm rounded-xl p-6"
+    }
+  },
+  "images_and_media": {
+    "hero_image": {
+      "url": "https://images.unsplash.com/photo-1528123778681-01e39b42808e?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NDh8MHwxfHNlYXJjaHwyfHxzbWlsaW5nJTIwcGVyc29uJTIwbG9va2luZyUyMGF0JTIwcGhvbmUlMjBuYXR1cmFsJTIwbGlnaHR8ZW58MHx8fHwxNzgwNTE2MTE3fDA&ixlib=rb-4.1.0&q=85",
+      "description": "Smiling man looking at phone, representing a calm user managing finances.",
+      "usage": "Marketing hero section overlay or aside feature image."
+    },
+    "background_texture": {
+      "url": "https://images.pexels.com/photos/97987/pexels-photo-97987.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "description": "Minimalist calm workspace with a coffee cup.",
+      "usage": "Behind the features bento grid or as a soft header background with a heavy bg-white/80 or white/90 overlay."
+    }
+  },
+  "interactions_and_motion": {
+    "hover_states": "Must explicitly change background and text colors. Example: hover:bg-[#1A201C] hover:text-white",
+    "focus_states": "High contrast focus rings. focus:ring-2 focus:ring-[#D06D4D] focus:outline-none",
+    "transitions": "transition-all duration-300 ease-in-out"
+  },
+  "accessibility_and_testing": {
+    "contrast": "Ensure all text meets at least 4.5:1 WCAG contrast ratio. Use darker shades on colored backgrounds.",
+    "testing_attributes": "All interactive elements MUST have data-testid attributes (e.g., data-testid='login-button')."
+  },
+  "instructions_to_main_agent": [
+    "Do NOT use 'Inter' for headings. Use Manrope for headings and Figtree for body.",
+    "Ensure Shadcn UI is heavily customized to fit the organic color palette. Remove the default vercel-like borders and heavy shadows. Soft 1px borders are preferred.",
+    "The marketing page MUST use raw Tailwind grids (bento style) and NOT Shadcn container components.",
+    "Dashboard must utilize Shadcn Tables and Charts for financial data.",
+    "Never use fully transparent backgrounds behind nav text.",
+    "Add data-testid to every single button, link, and major section.",
+    "Ensure the application covers Subscription tracking, PDF/CSV scanning, Donation options, terms of service, and ad placements."
+  ]
+}
