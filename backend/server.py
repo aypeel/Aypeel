@@ -11,7 +11,15 @@ from pydantic import BaseModel, Field, EmailStr, ConfigDict
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
-import os, uuid, logging, bcrypt, jwt, json, re, tempfile, requests
+import os
+import uuid
+import logging
+import bcrypt
+import jwt
+import json
+import re
+import tempfile
+import requests
 
 from emergentintegrations.llm.chat import LlmChat, UserMessage, FileContentWithMimeType
 from emergentintegrations.payments.stripe.checkout import (
@@ -409,7 +417,8 @@ async def _save_upload_to_tempfile(file: UploadFile) -> tuple[str, str]:
     if len(data) > MAX_STATEMENT_BYTES:
         raise HTTPException(400, "File too large (max 10MB)")
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=f".{ext}")
-    tmp.write(data); tmp.close()
+    tmp.write(data)
+    tmp.close()
     return tmp.name, mime
 
 
